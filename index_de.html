@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🤖 ENZO's Wettbüro</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #07070f; color: #e2e8f0; font-family: 'Syne', sans-serif; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const STRATEGIES = [
+  { id: "A", name: "DIP-BUY",   emoji: "🎯", color: "#00d4ff", short: "Der Klassiker",    desc: "Kauft wenn eine starke Aktie kurz zurückweicht. Wartet auf den perfekten Einstieg. Ruhig, geduldig, solide.",                                            style: "Konservativ",  risk: 2, speed: 2 },
+  { id: "B", name: "DIP-BUY+",  emoji: "📈", color: "#10b981", short: "Der Selektive",  desc: "Wie A, aber noch selektiver. Nur die stärksten Signale bestehen den Filter. Weniger Trades, höhere Qualität.",                                           style: "Konservativ+", risk: 2, speed: 1 },
+  { id: "C", name: "HYBRID",    emoji: "🔀", color: "#a78bfa", short: "Der Allrounder",   desc: "Kombiniert intern DIP, SQUEEZE, GAP und BULL. Passt sich dem Markt an. Ideal wenn unklar ist, was heute passiert.",                                        style: "Flexibel",     risk: 3, speed: 3 },
+  { id: "D", name: "GAP & GO",  emoji: "🚀", color: "#f59e0b", short: "Der Jäger",        desc: "Jagt Aktien die morgens explodieren — große Gaps, starkes Momentum. Hohes Risiko, aber hohe Chance.",                                                  style: "Aggressiv",    risk: 5, speed: 5 },
+  { id: "E", name: "BULL FLAG", emoji: "🐂", color: "#f97316", short: "Der Techniker",  desc: "Wartet auf das klassische Bull-Flag-Muster: Anstieg → kurze Pause → nächster Impuls. Technisch, präzise.",                                                 style: "Technisch",    risk: 3, speed: 3 },
+  { id: "F", name: "SQUEEZE",   emoji: "⚡", color: "#ec4899", short: "Die Sprungfeder",         desc: "Kauft wenn Marktenergie sich aufbaut und entlädt. Selten aber mächtig. Erfordert Geduld.",                                                       style: "Explosiv",     risk: 4, speed: 4 },
+  { id: "G", name: "MOMENTUM",  emoji: "💨", color: "#06b6d4", short: "Der Surfer",       desc: "Surft bestehende Wellen. Kauft was sich bereits bewegt und Schwung hat. Schnell, direkt, risikoreich.",                                                     style: "Dynamisch",    risk: 4, speed: 5 },
+];
+
+const TIMEZONES = [
+  { flag: "us", name: "New York",  tz: "America/New_York",  deadline: 4  },
+  { flag: "ch", name: "Schweiz",   tz: "Europe/Zurich",      deadline: 10 },
+];
+
+function FlagIcon({code}) {
+  const s = {borderRadius:"3px", display:"block", margin:"0 auto"};
+  if (code === "us") return (
+    <svg viewBox="0 0 30 20" width="32" height="22" style={s}>
+      <rect width="30" height="20" fill="#B22234"/>
+      <rect y="1.54"  width="30" height="1.54" fill="white"/>
+      <rect y="4.62"  width="30" height="1.54" fill="white"/>
+      <rect y="7.69"  width="30" height="1.54" fill="white"/>
+      <rect y="10.77" width="30" height="1.54" fill="white"/>
+      <rect y="13.85" width="30" height="1.54" fill="white"/>
+      <rect y="16.92" width="30" height="1.54" fill="white"/>
+      <rect width="12" height="10.77" fill="#3C3B6E"/>
+      <text x="6" y="5"   textAnchor="middle" fill="white" fontSize="2.8">★ ★ ★</text>
+      <text x="6" y="7.5" textAnchor="middle" fill="white" fontSize="2.8">★ ★</text>
+      <text x="6" y="10"  textAnchor="middle" fill="white" fontSize="2.8">★ ★ ★</text>
+    </svg>
+  );
+  if (code === "ch") return (
+    <svg viewBox="0 0 20 20" width="26" height="26" style={s}>
+      <rect width="20" height="20" fill="#FF0000" rx="2"/>
+      <rect x="8.5" y="4"   width="3" height="12" fill="white"/>
+      <rect x="4"   y="8.5" width="12" height="3"  fill="white"/>
+    </svg>
+  );
+  if (code === "gt") return (
+    <svg viewBox="0 0 30 20" width="32" height="22" style={s}>
+      <rect width="10" height="20" fill="#4997D0"/>
+      <rect x="10" width="10" height="20" fill="white"/>
+      <rect x="20" width="10" height="20" fill="#4997D0"/>
+    </svg>
+  );
+  return null;
+}
+
+const API = "https://script.google.com/macros/s/AKfycbyn4iDp-JEO1Z-dQDpcmlO1enNGzqtpygXoeKiMkwDth_ewP534u4LBiqMvlF2rmipn/exec";
+const START_BALANCE = 1000;
+const MIN_ODDS = 1.5;
+const MAX_ODDS = 8;
+
+const TODAY = (() => {
+  const d = new Date().toLocaleDateString("de-CH", { timeZone: "Europe/Zurich" }).split(".");
+  return `${d[2]}-${d[1].padStart(2,"0")}-${d[0].padStart(2,"0")}`;
+})();
+
+async function apiGet(action, date) {
+  const url = `${API}?action=${action}${date?`&date=${date}`:""}`;
+  const r = await fetch(url);
+  return r.json();
+}
+async function apiPost(data) {
+  // Content-Type: text/plain = Simple Request → kein CORS-Preflight
+  // application/json triggert OPTIONS Preflight → Apps Script blockiert → Fehler
+  const r = await fetch(API, {
+    method: "POST",
+    body: JSON.stringify(data),
+    headers: { "Content-Type": "text/plain" }
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+function isOpen() {
+  return true; // TEST: immer offen
+}
+
+function calcOdds(bets, session, stratId) {
+  const sessionBets = bets.filter(b => b.date === TODAY);
+  const totalPool = sessionBets.reduce((s, b) => s + b.stake, 0);
+  const onThis = sessionBets.filter(b => b[session] === stratId).reduce((s, b) => s + b.stake, 0);
+  if (onThis === 0 || totalPool === 0) return MAX_ODDS;
+  const raw = totalPool / onThis;
+  return Math.min(MAX_ODDS, Math.max(MIN_ODDS, Math.round(raw * 10) / 10));
+}
+
+function WorldClock() {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => { const i=setInterval(()=>setNow(new Date()),1000); return()=>clearInterval(i); },[]);
+  const est = new Date(now.toLocaleString("en-US",{timeZone:"America/New_York"}));
+  const next4 = new Date(est); if(est.getHours()>=4) next4.setDate(next4.getDate()+1); next4.setHours(4,0,0,0);
+  const diff = next4 - est;
+  const hh=Math.floor(diff/3600000), mm=Math.floor((diff%3600000)/60000), ss=Math.floor((diff%60000)/1000);
+  const cd=`${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;
+  return (
+    <div style={{background:"rgba(0,212,255,0.04)",border:"1px solid rgba(0,212,255,0.2)",borderRadius:"12px",padding:"16px",marginBottom:"18px"}}>
+      <div style={{fontSize:"15px",color:"#64748b",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:"12px",textAlign:"center"}}>Frist — NYSE Pre-Market Start</div>
+      <div style={{textAlign:"center",marginBottom:"14px"}}>
+        <div style={{fontFamily:"'Syne',sans-serif",fontSize:"1.8rem",color:"#00d4ff",letterSpacing:"0.05em"}}>{cd}</div>
+        <div style={{fontSize:"15px",color:isOpen()?"#10b981":"#ef4444",marginTop:"4px",fontWeight:700}}>{isOpen()?"✅ Wetten offen":"🔒 Wetten geschlossen"}</div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:`repeat(${TIMEZONES.length},1fr)`,gap:"6px"}}>
+        {TIMEZONES.map(tz=>{
+          const t=new Date(now.toLocaleString("en-US",{timeZone:tz.tz}));
+          const tStr=t.toLocaleTimeString("de-CH",{hour:"2-digit",minute:"2-digit"});
+          return <div key={tz.name} style={{textAlign:"center",padding:"10px 6px",background:"#0a0a14",borderRadius:"8px",border:"1px solid #1a1a2e"}}>
+            <div style={{lineHeight:1,marginBottom:"6px"}}><FlagIcon code={tz.flag}/></div>
+            <div style={{fontSize:"15px",color:"#64748b",marginBottom:"5px"}}>{tz.name}</div>
+            <div style={{fontFamily:"'Syne',sans-serif",fontWeight:700,color:"#e2e8f0",fontSize:"15px"}}>{tStr}</div>
+            <div style={{fontSize:"15px",color:"#475569",marginTop:"3px"}}>Frist: {String(tz.deadline).padStart(2,"0")}:00</div>
+          </div>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RiskBar({value, color}) {
+  return <div style={{display:"flex",gap:"2px"}}>
+    {[1,2,3,4,5].map(i=><div key={i} style={{width:"14px",height:"5px",borderRadius:"2px",background:i<=value?color:"#1a1a2e"}}/>)}
+  </div>;
+}
+
+function OddsBadge({odds}) {
+  const col = odds >= 8 ? "#f59e0b" : odds >= 4 ? "#10b981" : "#64748b";
+  return <div style={{fontSize:"15px",fontWeight:800,color:col,background:`${col}20`,padding:"1px 5px",borderRadius:"4px",marginTop:"2px"}}>×{odds}</div>;
+}
+
+
+function parseReview(txt) {
+  if (!txt) return null;
+  const lines = txt.split('\n');
+  const get = (key) => { const l = lines.find(l=>l.includes(key)); return l ? l.split(':').slice(1).join(':').trim() : null; };
+  const pnl     = get('PnL gesamt');
+  const wr      = get('Win-Rate');
+  const pf      = get('Profit-Faktor');
+  const avgW    = get('Avg Gewinn');
+  const avgL    = get('Avg Verlust');
+  const best    = get('Bester');
+  const worst   = get('Schlechtst');
+  const recs    = lines.filter(l=>l.includes('⚠️')||l.includes('✅  Alles')).map(l=>l.trim());
+  const goals   = lines.filter(l=>(l.includes('✅')||l.includes('❌'))&&(l.includes('Profit-Faktor')||l.includes('Win-Rate')||l.includes('Avg Verlust'))).map(l=>l.trim());
+
+  // Parse STRATEGIE PERFORMANCE section — A-G Strategien + PRE/OPEN Sessions
+  const strategies = [];
+  const sessions = [];
+  let inStrat = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.includes('STRATEGIE PERFORMANCE')) { inStrat = true; continue; }
+    if (inStrat && (line.startsWith('EMPFEHLUNG') || line.startsWith('AUTO-TUNE') || line.startsWith('CHECK-PERF'))) { inStrat = false; break; }
+    if (!inStrat) continue;
+    // A-G Strategie: "  A DIP-BUY    :  18T | 12W /  6L | WR:  66.7% | PnL: $  +280.40"
+    const sm = line.match(/^\s+([A-G])\s+(.+?)\s*:\s*(\d+)T\s*\|\s*(\d+)W\s*\/\s*(\d+)L\s*\|\s*WR:\s*([\d.]+)%\s*\|\s*PnL:\s*\$\s*([+-]?[\d.]+)/);
+    if (sm) { strategies.push({ id:sm[1], name:sm[2].trim(), trades:+sm[3], wins:+sm[4], losses:+sm[5], wr:+sm[6], pnl:+sm[7] }); continue; }
+    // PRE/OPEN Session: "  🌙 PRE-Market: 28T / 19W / 9L | PnL: $+487.20 | WR: 68%"
+    const pm = line.match(/(PRE|OPEN)-Market:\s*(\d+)T\s*\/\s*(\d+)W\s*\/\s*(\d+)L\s*\|\s*PnL:\s*\$([+-]?[\d.]+)\s*\|\s*WR:\s*([\d.]+%)/);
+    if (pm) {
+      const typenLine = lines[i+1] && lines[i+1].includes('Typen:') ? lines[i+1].trim() : '';
+      sessions.push({ session:pm[1], trades:+pm[2], wins:+pm[3], losses:+pm[4], pnl:+pm[5], wr:pm[6], typen:typenLine.replace('Typen:','').trim() });
+    }
+  }
+
+  return { pnl, wr, pf, avgW, avgL, best, worst, recs, goals, strategies, sessions };
+}
+
+function DailyReviewPanel({review}) {
+  const d = parseReview(review);
+  if (!d) return null;
+  return (
+    <div style={{background:"#10101a",border:"1px solid #1a1a2e",borderRadius:"12px",padding:"18px",marginBottom:"12px"}}>
+      <div style={{fontSize:"1.1rem",fontWeight:800,marginBottom:"4px",color:"#fff"}}>📊 ENZO Tagesbericht</div>
+      <div style={{color:"#64748b",fontSize:"15px",marginBottom:"16px"}}>Wie lief es für ENZO heute?</div>
+
+      {/* Stats Grid */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(130px,1fr))",gap:"8px",marginBottom:"14px"}}>
+        {[
+          {label:"PnL",        val:d.pnl,  col:d.pnl&&d.pnl.includes('-')?"#ef4444":"#10b981"},
+          {label:"Trefferquote",   val:d.wr,   col:"#00d4ff"},
+          {label:"Profit-Faktor", val:d.pf, col:d.pf&&parseFloat(d.pf)>=1.5?"#10b981":"#ef4444"},
+          {label:"Ø Gewinn",   val:d.avgW, col:"#10b981"},
+          {label:"Ø Verlust",  val:d.avgL, col:"#ef4444"},
+        ].filter(x=>x.val).map(x=>(
+          <div key={x.label} style={{background:"#0a0a14",borderRadius:"8px",padding:"10px",border:"1px solid #1a1a2e",textAlign:"center"}}>
+            <div style={{fontSize:"14px",color:"#64748b",marginBottom:"4px",textTransform:"uppercase"}}>{x.label}</div>
+            <div style={{fontWeight:800,color:x.col,fontSize:"15px"}}>{x.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* A-G Strategie Performance */}
+      {d.strategies&&d.strategies.length>0&&<>
+        <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",marginBottom:"8px"}}>🎯 Strategie Performance A–G</div>
+        <div style={{background:"#0a0a14",borderRadius:"8px",border:"1px solid #1a1a2e",overflow:"hidden",marginBottom:"14px"}}>
+          <div style={{display:"grid",gridTemplateColumns:"auto 1fr 1fr 1fr 1fr",gap:"0",fontSize:"13px",color:"#475569",fontWeight:700,padding:"6px 10px",borderBottom:"1px solid #1a1a2e",textTransform:"uppercase"}}>
+            <span style={{minWidth:"80px"}}>Strategie</span>
+            <span style={{textAlign:"center"}}>Trades</span>
+            <span style={{textAlign:"center"}}>W / L</span>
+            <span style={{textAlign:"center"}}>WR</span>
+            <span style={{textAlign:"right"}}>PnL</span>
+          </div>
+          {d.strategies.map(s=>{
+            const strat=STRATEGIES.find(x=>x.id===s.id);
+            const col=strat?.color||"#64748b";
+            const pnlCol=s.pnl>0?"#10b981":s.pnl<0?"#ef4444":"#64748b";
+            return <div key={s.id} style={{display:"grid",gridTemplateColumns:"auto 1fr 1fr 1fr 1fr",gap:"0",padding:"7px 10px",borderBottom:"1px solid #0f0f1a",alignItems:"center"}}>
+              <div style={{minWidth:"80px",display:"flex",alignItems:"center",gap:"5px"}}>
+                <span style={{fontSize:"15px"}}>{strat?.emoji}</span>
+                <div>
+                  <div style={{fontWeight:800,color:col,fontSize:"14px"}}>{s.id}</div>
+                  <div style={{fontSize:"13px",color:"#475569"}}>{s.name}</div>
+                </div>
+              </div>
+              <div style={{textAlign:"center",fontWeight:700,color:"#e2e8f0",fontSize:"15px"}}>{s.trades}</div>
+              <div style={{textAlign:"center",fontSize:"14px"}}>
+                <span style={{color:"#10b981",fontWeight:700}}>{s.wins}W</span>
+                <span style={{color:"#1a1a2e"}}> / </span>
+                <span style={{color:"#ef4444",fontWeight:700}}>{s.losses}L</span>
+              </div>
+              <div style={{textAlign:"center",fontWeight:700,color:s.wr>=55?"#10b981":s.wr>=45?"#f59e0b":"#ef4444",fontSize:"15px"}}>{s.wr.toFixed(0)}%</div>
+              <div style={{textAlign:"right",fontWeight:800,color:pnlCol,fontSize:"15px"}}>{s.pnl>=0?"+":""}{s.pnl.toFixed(0)}</div>
+            </div>;
+          })}
+        </div>
+      </>}
+
+      {/* PRE / OPEN Session Performance */}
+      {d.sessions&&d.sessions.length>0&&<>
+        <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",marginBottom:"6px"}}>📊 PRE vs OPEN Performance</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",marginBottom:"14px"}}>
+          {d.sessions.map(s=>{
+            const col=s.pnl>=0?"#10b981":"#ef4444";
+            const icon=s.session==="PRE"?"🌙":"☀️";
+            return <div key={s.session} style={{background:"#0a0a14",borderRadius:"8px",padding:"12px",border:`1px solid ${col}40`}}>
+              <div style={{fontWeight:800,color:col,fontSize:"15px",marginBottom:"6px"}}>{icon} {s.session}-Market</div>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:"4px"}}>
+                <span style={{fontSize:"15px",color:"#64748b"}}>Trades</span>
+                <span style={{fontSize:"15px",fontWeight:700,color:"#e2e8f0"}}>{s.trades}</span>
+              </div>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:"4px"}}>
+                <span style={{fontSize:"15px",color:"#64748b"}}>Wins / Losses</span>
+                <span style={{fontSize:"15px",fontWeight:700}}>
+                  <span style={{color:"#10b981"}}>{s.wins}W</span>
+                  <span style={{color:"#475569"}}> / </span>
+                  <span style={{color:"#ef4444"}}>{s.losses}L</span>
+                </span>
+              </div>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:"4px"}}>
+                <span style={{fontSize:"15px",color:"#64748b"}}>Win-Rate</span>
+                <span style={{fontSize:"15px",fontWeight:700,color:"#00d4ff"}}>{s.wr}</span>
+              </div>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:s.typen?"8px":"0"}}>
+                <span style={{fontSize:"15px",color:"#64748b"}}>PnL</span>
+                <span style={{fontSize:"15px",fontWeight:800,color:col}}>{s.pnl>=0?"+":""}${s.pnl.toFixed(2)}</span>
+              </div>
+              {s.typen&&<div style={{fontSize:"14px",color:"#475569",borderTop:"1px solid #1a1a2e",paddingTop:"6px",marginTop:"2px"}}>{s.typen}</div>}
+            </div>;
+          })}
+        </div>
+      </>}
+
+      {/* Best / Worst */}
+      {(d.best||d.worst)&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",marginBottom:"12px"}}>
+        {d.best&&<div style={{background:"rgba(16,185,129,0.06)",border:"1px solid #10b981",borderRadius:"8px",padding:"10px"}}>
+          <div style={{fontSize:"14px",color:"#10b981",fontWeight:700,marginBottom:"4px"}}>✅ MEJOR TRADE</div>
+          <div style={{fontSize:"15px",color:"#e2e8f0"}}>{d.best}</div>
+        </div>}
+        {d.worst&&<div style={{background:"rgba(239,68,68,0.06)",border:"1px solid #ef4444",borderRadius:"8px",padding:"10px"}}>
+          <div style={{fontSize:"14px",color:"#ef4444",fontWeight:700,marginBottom:"4px"}}>❌ PEOR TRADE</div>
+          <div style={{fontSize:"15px",color:"#e2e8f0"}}>{d.worst}</div>
+        </div>}
+      </div>}
+
+      {/* Objetivos */}
+      {d.goals.length>0&&<>
+        <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",marginBottom:"6px"}}>Objetivos</div>
+        {d.goals.map((g,i)=><div key={i} style={{fontSize:"15px",color:g.startsWith('✅')?"#10b981":"#ef4444",marginBottom:"3px"}}>{g}</div>)}
+        <div style={{marginBottom:"12px"}}/>
+      </>}
+
+      {/* Empfehlungen */}
+      {d.recs.length>0&&<>
+        <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",marginBottom:"6px"}}>💡 Recomendaciones para mañana</div>
+        {d.recs.map((r,i)=><div key={i} style={{fontSize:"15px",color:"#94a3b8",marginBottom:"3px",padding:"5px 8px",background:"#0a0a14",borderRadius:"5px"}}>{r}</div>)}
+      </>}
+    </div>
+  );
+}
+
+function App() {
+  const [tab, setTab]           = useState("home");
+  const [players, setPlayers]   = useState({});
+  const [bets, setBets]         = useState([]);
+  const [results, setResults]   = useState(null);
+  const [loading, setLoading]   = useState(true);
+  const [expanded, setExpanded] = useState(null);
+  const [name, setName]         = useState("");
+  const [pre, setPre]           = useState(null);
+  const [open_, setOpen]        = useState(null);
+  const [stake, setStake]       = useState(100);
+  const [submitted, setSubmitted] = useState(false);
+  const [betLoading, setBetLoading] = useState(false);
+  const [adminMode, setAdminMode] = useState(false);
+  const [adminPass, setAdminPass] = useState("");
+  const [adminErr, setAdminErr]   = useState(false);
+  const [wPre, setWPre]           = useState(null);
+  const [wOpen, setWOpen]         = useState(null);
+  const [saveMsg, setSaveMsg]     = useState("");
+  const [reviewText, setReviewText] = useState("");
+  const [historia, setHistoria]     = useState([]);
+  const open = isOpen();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      // getInit kombiniert getBets + getResults + getPlayers in EINEM API-Call → 66% weniger Quota
+      const r = await apiGet("getInit", TODAY);
+      if (r.players) setPlayers(r.players);
+      if (r.bets)    setBets(r.bets);
+      else           setBets([]);
+      if (r.result) {
+        const p = r.result;
+        setResults(p);
+        setWPre(p.pre);
+        setWOpen(p.open);
+        if (p.review && p.review !== "#ERROR!") setReviewText(p.review);
+      }
+      if (r.historia) setHistoria(r.historia);
+    } catch(_) { setBets([]); }
+    setLoading(false);
+  }, []);
+
+  useEffect(()=>{ load(); },[load]);
+
+  const getBalance = (n) => players[n]?.balance ?? START_BALANCE;
+
+  const submitBet = async () => {
+    if (!name.trim()||!pre||!open_||betLoading) return;
+    const n=name.trim(), bal=getBalance(n);
+    if(stake>bal) return;
+    setBetLoading(true);
+    try {
+      // FIX: API ZUERST awaiten — DANN UI updaten
+      // Vorher war submitted=true vor dem API-Call → Race Condition bei Reload
+      await apiPost({action:"addBet", name:n, pre, open:open_, stake, date:TODAY});
+      // Nur nach erfolgreichem Speichern den lokalen State setzen
+      const bet={name:n, pre, open:open_, stake, date:TODAY};
+      setBets(prev=>[...prev.filter(b=>b.name.toLowerCase()!==n.toLowerCase()), bet]);
+      setSubmitted(true);
+    } catch(e) {
+      console.error("addBet error:", e);
+      alert(`❌ Fehler: ${e.message}\n\nÖffne die Browser-Konsole (F12 → Console) für mehr Details.`);
+    }
+    setBetLoading(false);
+  };
+
+  const submitResults = async () => {
+    if(!wPre||!wOpen) return;
+    try {
+      const r = await apiPost({action:"setResults", date:TODAY, pre:wPre, open:wOpen, review:reviewText});
+      if (r.error) {
+        setSaveMsg(`❌ Server-Fehler: ${r.error}`);
+        return;
+      }
+      if (r.alreadySettled) {
+        setSaveMsg("⚠️ Bereits abgerechnet — nur Tagesdaten wurden aktualisiert.");
+      } else {
+        setSaveMsg("✅ Gespeichert und Konten aktualisiert!");
+      }
+      setResults({pre:wPre, open:wOpen, review:reviewText, settled:true});
+      try {
+        const p = await apiGet("getPlayers");
+        if (p.players) setPlayers(p.players);
+        const h = await apiGet("getHistoria");
+        if (h.historia) setHistoria(h.historia);
+      } catch(_) {}
+      setTimeout(()=>{ setSaveMsg(""); setAdminMode(false); setAdminPass(""); }, 2500);
+    } catch(e){ setSaveMsg(`❌ Fehler: ${e.message}`); }
+  };
+
+  const handleResetMonth = async () => {
+    if (!window.confirm("Monat abschließen? Gewinner wird gespeichert und alle Guthaben auf $1.000 zurückgesetzt.")) return;
+    try {
+      const r = await apiPost({action:"resetMonth"});
+      if (r.success) {
+        setSaveMsg(`🏆 Monat abgeschlossen! Gewinner: ${r.winner} ($${r.winnerBalance})`);
+        await load();
+        setTimeout(()=>{ setSaveMsg(""); setAdminMode(false); setAdminPass(""); }, 4000);
+      }
+    } catch(_){ setSaveMsg("❌ Fehler beim Monatsabschluss"); }
+  };
+
+  const getScore=(b)=>{
+    if(!results) return null;
+    let won=0;
+    if(b.pre===results.pre){ won+=Math.round(b.stake*calcOdds(bets,"pre",b.pre)); }
+    if(b.open===results.open){ won+=Math.round(b.stake*calcOdds(bets,"open",b.open)); }
+    const loss=(b.pre!==results.pre&&b.open!==results.open)?b.stake:0;
+    return {won, loss, net: won-loss};
+  };
+
+  const S=STRATEGIES;
+  const c={
+    app:  {minHeight:"100vh",background:"#07070f",color:"#e2e8f0",fontFamily:"'Syne',sans-serif"},
+    hdr:  {background:"#0d0d1a",borderBottom:"1px solid #1a1a2e",padding:"12px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:"8px"},
+    logo: {fontSize:"1.1rem",fontWeight:800,color:"#fff"},
+    nav:  {display:"flex",gap:"4px",flexWrap:"wrap"},
+    nb:   (a)=>({padding:"6px 11px",borderRadius:"6px",border:"none",cursor:"pointer",fontFamily:"'Syne',sans-serif",fontWeight:700,fontSize:"15px",background:a?"#00d4ff":"rgba(255,255,255,0.05)",color:a?"#000":"#94a3b8"}),
+    main: {maxWidth:"820px",margin:"0 auto",padding:"16px 12px"},
+    card: {background:"#10101a",border:"1px solid #1a1a2e",borderRadius:"12px",padding:"18px",marginBottom:"12px"},
+    ttl:  {fontSize:"1.3rem",fontWeight:800,marginBottom:"4px",color:"#fff"},
+    sub:  {color:"#64748b",fontSize:"15px",marginBottom:"16px"},
+    g7:   {display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(100px,1fr))",gap:"6px",marginBottom:"10px"},
+    sb:   (s,sel)=>({padding:"8px 4px",borderRadius:"8px",border:sel?`2px solid ${s.color}`:"2px solid #1a1a2e",cursor:"pointer",background:sel?`${s.color}18`:"#0a0a14",color:sel?s.color:"#64748b",textAlign:"center",fontFamily:"'Syne',sans-serif"}),
+    inp:  {width:"100%",padding:"10px 12px",borderRadius:"7px",border:"1px solid #1a1a2e",background:"#0a0a14",color:"#e2e8f0",fontFamily:"'Syne',sans-serif",fontSize:"15px",outline:"none",boxSizing:"border-box",marginBottom:"10px"},
+    btn:  (bg="#00d4ff",fg="#000")=>({padding:"12px 20px",borderRadius:"8px",border:"none",cursor:"pointer",background:bg,color:fg,fontFamily:"'Syne',sans-serif",fontWeight:700,fontSize:"15px",width:"100%"}),
+    lbl:  {fontSize:"15px",color:"#64748b",marginBottom:"5px",display:"block",fontWeight:700,letterSpacing:"0.08em",textTransform:"uppercase"},
+    row:  (w)=>({display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 12px",borderRadius:"8px",background:w?"rgba(16,185,129,0.07)":"#0a0a14",border:`1px solid ${w?"#10b981":"#1a1a2e"}`,marginBottom:"5px",flexWrap:"wrap",gap:"5px"}),
+    tag:  (co)=>({padding:"2px 7px",borderRadius:"4px",background:`${co}20`,color:co,fontSize:"15px",fontWeight:700}),
+  };
+
+  return (
+    <div style={c.app}>
+      <div style={c.hdr}>
+        <div style={c.logo}><span style={{fontSize:"1.5rem"}}>🤖</span> ENZO's Reise</div>
+        <div style={c.nav}>
+          {[["home","🏠 Start"],["reise","🗺️ Reise"],["regeln","📋 Regeln"],["strategien","📖 Strategien"],["wetten","🎯 Wetten"],["standings","📊 Live"],["konten","💰 Konten"],["historia","📈 Verlauf"],["ergebnis","🏆 Ergebnis"]].map(([id,lbl])=>(
+            <button key={id} style={c.nb(tab===id)} onClick={()=>setTab(id)}>{lbl}</button>
+          ))}
+        </div>
+      </div>
+
+      <div style={c.main}>
+
+        {tab==="home" && <>
+          <div style={c.card}>
+            <div style={{display:"flex",alignItems:"center",gap:"14px",marginBottom:"14px"}}>
+              <div style={{fontSize:"3.8rem",lineHeight:1}}>🎰</div>
+              <div style={{fontSize:"1.3rem",fontWeight:800,color:"#fff",lineHeight:1.2}}>Wettbüro</div>
+            </div>
+            <div style={c.sub}>7 KI-Strategien treten täglich an der NYSE an. Wette auf den Gewinner!</div>
+            <WorldClock/>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px"}}>
+              <button style={c.btn()} onClick={()=>setTab("wetten")}>Jetzt wetten</button>
+              <button style={c.btn("#1a1a2e","#94a3b8")} onClick={()=>setTab("regeln")}>Regeln lesen</button>
+            </div>
+          </div>
+        </>}
+
+        {tab==="regeln" && <div style={c.card}>
+          <div style={c.ttl}>📋 Spielregeln</div>
+          <div style={c.sub}>Todo lo que necesitas saber</div>
+          {[
+            { emoji:"💰", title:"Startkapital", text:"Jeder Spieler startet mit $1.000." },
+            { emoji:"🎯", title:"Tägliche Wette", text:"Jeden Tag bis 04:00 EST (10:00 CH) wählst du eine Strategie (A–G) für PRE-Market und OPEN-Market. Nach der Frist werden keine Wetten mehr akzeptiert." },
+            { emoji:"🌙", title:"Was ist PRE-Market?", text:"Der Vormarkt (04:00–09:30 EST) ist die Phase vor der offiziellen Eröffnung der NYSE. ENZO handelt mit den ersten Signalen des Tages — volatiler, mehr Risiko." },
+            { emoji:"☀️", title:"Was ist OPEN-Market?", text:"Der reguläre Markt (09:30–16:00 EST) ist die Hauptsitzung der NYSE. Höheres Volumen, berechenbarer. Hier führt ENZO die meisten Trades aus." },
+            { emoji:"💵", title:"Einsatz", text:"Du kannst $50, $100, $200 oder $500 setzen — maximal dein verfügbares Guthaben. Du setzt einen Betrag für PRE und OPEN zusammen." },
+            { emoji:"📊", title:"Dynamische Quoten", text:"Die Quote ergibt sich aus Gesamtpool ÷ Einsatz auf diese Strategie. Wenige setzen → hohe Quote. Viele setzen → niedrige Quote. Minimum ×1.5 · Maximum ×8." },
+            { emoji:"🏆", title:"Gewinn", text:"PRE richtig: Einsatz × Quote (PRE). OPEN richtig: Einsatz × Quote (OPEN). Beide richtig = beide Gewinne addiert. Beide falsch = Einsatz wird abgezogen." },
+            { emoji:"📅", title:"Ergebnis", text:"Nach Marktschluss (22:00 CH) trägt der Admin den Tagessieger für PRE und OPEN ein. Danach werden alle Konten automatisch aktualisiert." },
+            { emoji:"🥇", title:"Ziel", text:"Wer am Ende des Monats das höchste Guthaben hat, gewinnt! Keine weiteren Preise — nur Ruhm und Ehre 😄" },
+          ].map(r=>(
+            <div key={r.title} style={{display:"flex",gap:"12px",padding:"12px",borderRadius:"9px",background:"#0a0a14",border:"1px solid #1a1a2e",marginBottom:"8px",alignItems:"flex-start"}}>
+              <span style={{fontSize:"1.4rem",flexShrink:0}}>{r.emoji}</span>
+              <div>
+                <div style={{fontWeight:800,fontSize:"15px",marginBottom:"3px",color:"#fff"}}>{r.title}</div>
+                <div style={{fontSize:"15px",color:"#94a3b8",lineHeight:"1.6"}}>{r.text}</div>
+              </div>
+            </div>
+          ))}
+          <div style={{padding:"14px",borderRadius:"9px",background:"rgba(0,212,255,0.05)",border:"1px solid rgba(0,212,255,0.2)",marginTop:"4px"}}>
+            <div style={{fontWeight:800,fontSize:"15px",color:"#00d4ff",marginBottom:"6px"}}>💡 Beispiel</div>
+            <div style={{fontSize:"15px",color:"#94a3b8",lineHeight:"1.8"}}>
+              3 Spieler setzen je $100 auf PRE.<br/>
+              Pablo → Strategie G · Pino → Strategie A · Fabio → Strategie G<br/>
+              <strong style={{color:"#e2e8f0"}}>G gewinnt PRE.</strong><br/>
+              Pool PRE = $300 · Einsatz auf G = $200 · Quote = ×1.5<br/>
+              Pablo gewinnt: $100 × 1.5 = <strong style={{color:"#10b981"}}>+$150</strong><br/>
+              Fabio gewinnt: $100 × 1.5 = <strong style={{color:"#10b981"}}>+$150</strong><br/>
+              Pino verliert: <strong style={{color:"#ef4444"}}>-$100</strong>
+            </div>
+          </div>
+        </div>}
+
+        {tab==="strategien" && <div style={c.card}>
+          <div style={c.ttl}>📖 Die 7 Strategien</div>
+          <div style={c.sub}>Tippe auf eine Strategie für mehr Details</div>
+          {S.map(s=>(
+            <div key={s.id} style={{marginBottom:"7px"}}>
+              <button style={{width:"100%",padding:"11px 13px",borderRadius:"9px",border:`1px solid ${expanded===s.id?s.color:"#1a1a2e"}`,background:expanded===s.id?`${s.color}10`:"#0a0a14",color:"#e2e8f0",fontFamily:"'Syne',sans-serif",cursor:"pointer",textAlign:"left",display:"flex",alignItems:"center",justifyContent:"space-between"}} onClick={()=>setExpanded(expanded===s.id?null:s.id)}>
+                <div style={{display:"flex",alignItems:"center",gap:"10px"}}>
+                  <span style={{fontSize:"1.3rem"}}>{s.emoji}</span>
+                  <div>
+                    <div style={{fontWeight:800,color:s.color,fontSize:"15px"}}>{s.id} — {s.name}</div>
+                    <div style={{fontSize:"15px",color:"#64748b"}}>{s.short}</div>
+                  </div>
+                </div>
+                <span style={{color:"#64748b"}}>{expanded===s.id?"▲":"▼"}</span>
+              </button>
+              {expanded===s.id&&<div style={{padding:"13px",background:"#0a0a14",borderRadius:"0 0 9px 9px",border:`1px solid ${s.color}`,borderTop:"none",marginTop:"-1px"}}>
+                <p style={{fontSize:"15px",color:"#cbd5e1",marginBottom:"10px",lineHeight:"1.6"}}>{s.desc}</p>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px"}}>
+                  <div><div style={{fontSize:"14px",color:"#64748b",marginBottom:"3px",textTransform:"uppercase"}}>Risiko</div><RiskBar value={s.risk} color={s.color}/></div>
+                  <div><div style={{fontSize:"14px",color:"#64748b",marginBottom:"3px",textTransform:"uppercase"}}>Geschwindigkeit</div><RiskBar value={s.speed} color={s.color}/></div>
+                </div>
+                <div style={{marginTop:"7px"}}><span style={{...c.tag(s.color)}}>{s.style}</span></div>
+              </div>}
+            </div>
+          ))}
+        </div>}
+
+        {tab==="wetten"&&<div style={c.card}>
+          <div style={c.ttl}>🎯 Wette — {TODAY}</div>
+          <div style={c.sub}>Die Quoten basieren auf allen aktuellen Wetten</div>
+          {!open&&<div style={{padding:"10px",borderRadius:"7px",background:"rgba(239,68,68,0.07)",border:"1px solid #ef4444",marginBottom:"12px",color:"#ef4444",fontSize:"15px",fontWeight:600}}>🔒 Apuestas cerradas. Próximo plazo: mañana 04:00 EST</div>}
+          {submitted?<div style={{textAlign:"center",padding:"22px"}}>
+            <div style={{fontSize:"2.2rem",marginBottom:"8px"}}>✅</div>
+            <div style={{fontWeight:800,color:"#10b981",marginBottom:"4px"}}>Wette abgegeben!</div>
+            <div style={{color:"#64748b",marginBottom:"14px",fontSize:"15px"}}>¡Buena suerte, {name}!</div>
+            <div style={{display:"flex",gap:"7px",justifyContent:"center",flexWrap:"wrap",marginBottom:"14px"}}>
+              <span style={c.tag(S.find(s=>s.id===pre)?.color)}>PRE: {pre} {S.find(s=>s.id===pre)?.emoji} ×{calcOdds(bets,"pre",pre)}</span>
+              <span style={c.tag(S.find(s=>s.id===open_)?.color)}>OPEN: {open_} {S.find(s=>s.id===open_)?.emoji} ×{calcOdds(bets,"open",open_)}</span>
+              <span style={c.tag("#64748b")}>${stake}</span>
+            </div>
+            <button style={{...c.btn("#1a1a2e","#94a3b8"),width:"auto",padding:"8px 18px"}} onClick={()=>{setSubmitted(false);setPre(null);setOpen(null);}}>Cambiar</button>
+          </div>:<>
+            <div style={c.lbl}>Dein Name</div>
+            <input style={c.inp} placeholder="z.B. Marco" value={name} onChange={e=>setName(e.target.value)}/>
+            {name.trim()&&<div style={{padding:"8px 12px",borderRadius:"7px",background:"rgba(0,212,255,0.05)",border:"1px solid rgba(0,212,255,0.15)",marginBottom:"10px",display:"flex",justifyContent:"space-between",fontSize:"15px"}}>
+              <span style={{color:"#64748b"}}>Guthaben</span>
+              <span style={{fontWeight:800,color:"#00d4ff"}}>${getBalance(name.trim()).toLocaleString()}</span>
+            </div>}
+            <div style={c.lbl}>Sieger PRE <span style={{color:"#475569",textTransform:"none",letterSpacing:0}}>— 04:00–09:30 EST</span></div>
+            <div style={c.g7}>{S.map(s=>{
+              const odds=calcOdds(bets,"pre",s.id);
+              return <button key={s.id} style={c.sb(s,pre===s.id)} onClick={()=>setPre(s.id)}>
+                <div style={{fontSize:"1.1rem"}}>{s.emoji}</div>
+                <div style={{fontWeight:800,fontSize:"15px"}}>{s.id}</div>
+                <div style={{fontSize:"14px"}}>{s.name}</div>
+                <OddsBadge odds={odds}/>
+              </button>;
+            })}</div>
+            <div style={c.lbl}>Sieger OPEN <span style={{color:"#475569",textTransform:"none",letterSpacing:0}}>— 09:30–16:00 EST</span></div>
+            <div style={c.g7}>{S.map(s=>{
+              const odds=calcOdds(bets,"open",s.id);
+              return <button key={s.id} style={c.sb(s,open_===s.id)} onClick={()=>setOpen(s.id)}>
+                <div style={{fontSize:"1.1rem"}}>{s.emoji}</div>
+                <div style={{fontWeight:800,fontSize:"15px"}}>{s.id}</div>
+                <div style={{fontSize:"14px"}}>{s.name}</div>
+                <OddsBadge odds={odds}/>
+              </button>;
+            })}</div>
+            {pre&&open_&&<div style={{padding:"10px 12px",borderRadius:"7px",background:"rgba(16,185,129,0.06)",border:"1px solid rgba(16,185,129,0.2)",marginBottom:"10px",fontSize:"15px"}}>
+              <div style={{color:"#64748b",marginBottom:"4px"}}>Möglicher Gewinn mit ${stake}:</div>
+              <div style={{display:"flex",gap:"12px",flexWrap:"wrap"}}>
+                <span style={{color:"#10b981",fontWeight:700}}>PRE: +${Math.round(stake*calcOdds(bets,"pre",pre))}</span>
+                <span style={{color:"#10b981",fontWeight:700}}>OPEN: +${Math.round(stake*calcOdds(bets,"open",open_))}</span>
+                <span style={{color:"#10b981",fontWeight:800}}>Ambos: +${Math.round(stake*calcOdds(bets,"pre",pre)+stake*calcOdds(bets,"open",open_))}</span>
+              </div>
+            </div>}
+            <div style={c.lbl}>Einsatz</div>
+            <div style={{display:"flex",gap:"6px",marginBottom:"12px",flexWrap:"wrap"}}>
+              {[50,100,200,500].map(p=>{
+                const can=p<=getBalance(name.trim()||"?");
+                return <button key={p} style={{padding:"6px 13px",borderRadius:"6px",border:`2px solid ${stake===p?"#00d4ff":"#1a1a2e"}`,background:stake===p?"rgba(0,212,255,0.1)":"#0a0a14",color:can?(stake===p?"#00d4ff":"#64748b"):"#2a2a3e",cursor:can?"pointer":"not-allowed",fontFamily:"'Syne',sans-serif",fontWeight:700,fontSize:"15px"}} onClick={()=>can&&setStake(p)}>${p}</button>;
+              })}
+            </div>
+            <button style={{...c.btn(),opacity:(!name.trim()||!pre||!open_||betLoading)?0.5:1}} onClick={submitBet} disabled={!name.trim()||!pre||!open_||betLoading}>{betLoading?"⏳ Speichern...":"Wette abgeben ✓"}</button>
+          </>}
+        </div>}
+
+        {tab==="standings"&&<div style={c.card}>
+          <div style={c.ttl}>📊 Live — {TODAY}</div>
+          <div style={c.sub}>{loading?"Laden...":bets.length+" Wetten · Live-Quoten"}</div>
+          {loading?<div style={{textAlign:"center",padding:"20px",color:"#64748b"}}>⏳</div>
+          :bets.length===0?<div style={{textAlign:"center",padding:"20px",color:"#64748b"}}>Heute noch keine Wetten.</div>
+          :<>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",marginBottom:"14px"}}>
+              {["pre","open"].map(session=>{
+                const counts={}; S.forEach(s=>counts[s.id]=0); bets.forEach(b=>counts[b[session]]++);
+                const sorted=S.slice().sort((a,b)=>counts[b.id]-counts[a.id]);
+                return <div key={session} style={{background:"#0a0a14",borderRadius:"8px",padding:"10px",border:"1px solid #1a1a2e"}}>
+                  <div style={{fontSize:"15px",color:"#64748b",fontWeight:700,textTransform:"uppercase",marginBottom:"8px"}}>{session==="pre"?"🌙 PRE":"☀️ OPEN"}</div>
+                  {sorted.map(s=>{
+                    const odds=calcOdds(bets,session,s.id);
+                    return <div key={s.id} style={{display:"flex",alignItems:"center",gap:"4px",marginBottom:"4px"}}>
+                      <span style={{color:s.color,fontWeight:800,fontSize:"15px",width:"14px"}}>{s.id}</span>
+                      <div style={{flex:1,height:"4px",borderRadius:"2px",background:"#1a1a2e",overflow:"hidden"}}><div style={{height:"100%",background:s.color,width:`${bets.length>0?counts[s.id]/bets.length*100:0}%`}}/></div>
+                      <span style={{fontSize:"15px",color:"#64748b",width:"12px"}}>{counts[s.id]}</span>
+                      <span style={{fontSize:"15px",fontWeight:700,color:odds>=8?"#f59e0b":odds>=4?"#10b981":"#475569",width:"28px",textAlign:"right"}}>×{odds}</span>
+                    </div>;
+                  })}
+                </div>;
+              })}
+            </div>
+            {bets.map((b,i)=>{
+              const score=getScore(b); const pS=S.find(s=>s.id===b.pre); const oS=S.find(s=>s.id===b.open);
+              return <div key={i} style={c.row(score&&score.net>0)}>
+                <div style={{fontWeight:700,fontSize:"15px"}}>{b.name}</div>
+                <div style={{display:"flex",gap:"4px",flexWrap:"wrap"}}>
+                  <span style={c.tag(pS?.color)}>PRE {b.pre} {pS?.emoji}</span>
+                  <span style={c.tag(oS?.color)}>OPEN {b.open} {oS?.emoji}</span>
+                  <span style={c.tag("#475569")}>${b.stake}</span>
+                  {score!==null&&<span style={c.tag(score.net>0?"#10b981":"#ef4444")}>{score.net>0?`+$${score.net}`:`$0`}</span>}
+                </div>
+              </div>;
+            })}
+          </>}
+        </div>}
+
+        {tab==="konten"&&<div style={c.card}>
+          <div style={c.ttl}>💰 Guthaben</div>
+          <div style={c.sub}>Startkapital $1.000 · Dynamische Quoten (×1.5 bis ×8)</div>
+          {loading?<div style={{textAlign:"center",padding:"20px",color:"#64748b"}}>⏳</div>
+          :Object.keys(players).length===0?<div style={{textAlign:"center",padding:"20px",color:"#64748b"}}>Noch keine Spieler.</div>
+          :<>{Object.entries(players).sort((a,b)=>(b[1].balance??1000)-(a[1].balance??1000)).map(([n,p],i)=>{
+            const bal=p.balance??1000, diff=bal-1000, medal=i===0?"🥇":i===1?"🥈":i===2?"🥉":`#${i+1}`;
+            return <div key={n} style={c.row(diff>0)}>
+              <div style={{display:"flex",alignItems:"center",gap:"7px"}}><span style={{fontSize:"15px"}}>{medal}</span><span style={{fontWeight:700}}>{n}</span></div>
+              <div style={{display:"flex",gap:"6px",alignItems:"center"}}>
+                <span style={{fontWeight:800,fontSize:"15px",color:diff>0?"#10b981":diff<0?"#ef4444":"#64748b"}}>${bal.toLocaleString()}</span>
+                <span style={c.tag(diff>0?"#10b981":diff<0?"#ef4444":"#64748b")}>{diff>0?`+$${diff}`:diff<0?`-$${Math.abs(diff)}`:"±$0"}</span>
+              </div>
+            </div>;
+          })}</>}
+        </div>}
+
+        {tab==="ergebnis"&&<>
+          <div style={c.card}>
+            <div style={c.ttl}>🏆 Ergebnis — {TODAY}</div>
+            <div style={c.sub}>Tagessieger PRE & OPEN</div>
+            {results?<>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",marginBottom:"14px"}}>
+                {["pre","open"].map(session=>{
+                  const win=S.find(s=>s.id===results[session]);
+                  return <div key={session} style={{background:`${win?.color}10`,border:`2px solid ${win?.color}`,borderRadius:"10px",padding:"14px",textAlign:"center"}}>
+                    <div style={{fontSize:"15px",color:"#64748b",fontWeight:700,textTransform:"uppercase"}}>{session==="pre"?"🌙 PRE":"☀️ OPEN"}</div>
+                    <div style={{fontSize:"2rem",margin:"4px 0"}}>{win?.emoji}</div>
+                    <div style={{fontWeight:800,color:win?.color,fontSize:"1.5rem"}}>{win?.id}</div>
+                    <div style={{fontSize:"15px",color:"#94a3b8"}}>{win?.name}</div>
+                  </div>;
+                })}
+              </div>
+              {bets.length>0&&<>
+                <div style={c.lbl}>Heutige Rangliste</div>
+                {[...bets].sort((a,b)=>{const sa=getScore(a),sb=getScore(b);return (sb?.net||0)-(sa?.net||0);}).map((b,i)=>{
+                  const score=getScore(b); const net=score?.net||0; const medal=i===0?"🥇":i===1?"🥈":i===2?"🥉":`#${i+1}`;
+                  return <div key={i} style={c.row(net>0)}>
+                    <div style={{display:"flex",alignItems:"center",gap:"6px"}}><span style={{fontSize:"15px"}}>{medal}</span><span style={{fontWeight:700}}>{b.name}</span></div>
+                    <div style={{display:"flex",gap:"4px",flexWrap:"wrap",alignItems:"center"}}>
+                      <span style={c.tag(results.pre===b.pre?"#10b981":"#ef4444")}>PRE {b.pre} {results.pre===b.pre?"✓":"✗"}</span>
+                      <span style={c.tag(results.open===b.open?"#10b981":"#ef4444")}>OPEN {b.open} {results.open===b.open?"✓":"✗"}</span>
+                      <span style={{fontWeight:800,color:net>0?"#10b981":"#ef4444",fontSize:"15px"}}>{net>0?`+$${net}`:`-$${b.stake}`}</span>
+                    </div>
+                  </div>;
+                })}
+              </>}
+            </>:<div style={{textAlign:"center",padding:"20px",color:"#64748b"}}>Noch kein Ergebnis.<br/><span style={{fontSize:"15px"}}>Der Admin trägt es nach Marktschluss ein (22:00 CH).</span></div>}
+          </div>
+
+          {/* DAILY REVIEW PANEL */}
+          {results?.review&&<DailyReviewPanel review={results.review}/>}
+
+          <div style={c.card}>
+            <div style={c.lbl}>⚙️ Admin</div>
+            {!adminMode?<>
+              <div style={{display:"flex",gap:"6px"}}>
+                <input style={{...c.inp,marginBottom:0,flex:1}} type="password" placeholder="Passwort" value={adminPass}
+                  onChange={e=>{setAdminPass(e.target.value);setAdminErr(false);}}
+                  onKeyDown={e=>{if(e.key==="Enter"){if(adminPass==="enzo2026")setAdminMode(true);else setAdminErr(true);}}}/>
+                <button style={{padding:"9px 14px",borderRadius:"7px",border:"none",cursor:"pointer",background:"#1a1a2e",color:"#94a3b8",fontFamily:"'Syne',sans-serif",fontWeight:700}} onClick={()=>{if(adminPass==="enzo2026")setAdminMode(true);else setAdminErr(true);}}>Einloggen</button>
+              </div>
+              {adminErr&&<div style={{color:"#ef4444",fontSize:"15px",marginTop:"5px"}}>❌ Falsches Passwort</div>}
+            </>:<>
+              {/* Settled Warning */}
+              {results?.settled&&<div style={{padding:"10px 12px",borderRadius:"8px",background:"rgba(245,158,11,0.08)",border:"1px solid #f59e0b",marginBottom:"12px",fontSize:"15px",color:"#f59e0b",fontWeight:600}}>
+                ⚠️ Dieser Tag wurde bereits abgerechnet. Beim erneuten Speichern werden nur Daten aktualisiert — Guthaben NICHT neu berechnet.
+              </div>}
+              <div style={c.lbl}>Sieger PRE</div>
+              <div style={c.g7}>{S.map(s=><button key={s.id} style={c.sb(s,wPre===s.id)} onClick={()=>setWPre(s.id)}><div>{s.emoji}</div><div style={{fontWeight:800,fontSize:"15px"}}>{s.id}</div></button>)}</div>
+              <div style={c.lbl}>Sieger OPEN</div>
+              <div style={c.g7}>{S.map(s=><button key={s.id} style={c.sb(s,wOpen===s.id)} onClick={()=>setWOpen(s.id)}><div>{s.emoji}</div><div style={{fontWeight:800,fontSize:"15px"}}>{s.id}</div></button>)}</div>
+              <div style={c.lbl}>📋 Daily Review (optional)</div>
+              <textarea style={{...c.inp,height:"120px",resize:"vertical",fontSize:"14px",fontFamily:"'Syne',sans-serif"}}
+                placeholder="Inhalt von daily_review_DATUM.txt hier einfügen... PnL wird automatisch extrahiert."
+                value={reviewText} onChange={e=>setReviewText(e.target.value)}/>
+              {saveMsg&&<div style={{padding:"8px",borderRadius:"6px",background:saveMsg.startsWith("⚠️")?"rgba(245,158,11,0.1)":"rgba(16,185,129,0.1)",color:saveMsg.startsWith("⚠️")?"#f59e0b":"#10b981",fontSize:"15px",fontWeight:700,marginBottom:"9px",textAlign:"center"}}>{saveMsg}</div>}
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"7px",marginBottom:"14px"}}>
+                <button style={c.btn("#10b981","#fff")} onClick={submitResults}>Speichern ✓</button>
+                <button style={c.btn("#1a1a2e","#94a3b8")} onClick={()=>{setAdminMode(false);setAdminPass("");}}>Abbrechen</button>
+              </div>
+              {/* Monatsabschluss */}
+              <div style={{padding:"14px",borderRadius:"9px",border:"1px solid rgba(239,68,68,0.3)",background:"rgba(239,68,68,0.04)"}}>
+                <div style={{fontSize:"15px",color:"#ef4444",fontWeight:700,marginBottom:"4px"}}>⚠️ Fin de Mes</div>
+                <div style={{fontSize:"15px",color:"#64748b",marginBottom:"10px"}}>Registra al ganador y reinicia todos los saldos a $1.000. ¡No se puede deshacer!</div>
+                <button style={{...c.btn("#ef4444","#fff"),padding:"9px 16px",fontSize:"15px"}} onClick={handleResetMonth}>🏆 Cerrar mes y resetear saldos</button>
+              </div>
+            </>}
+          </div>
+        </>}
+
+
+        {tab==="reise"&&<div style={c.card}>
+          <div style={{fontSize:"2rem",marginBottom:"8px"}}>🗺️</div>
+          <div style={c.ttl}>ENZOs Reise</div>
+          <div style={c.sub}>Vom Papiergeld zum echten Markt — Schritt für Schritt</div>
+
+          {/* Intro */}
+          <div style={{background:"rgba(0,212,255,0.05)",border:"1px solid rgba(0,212,255,0.2)",borderRadius:"10px",padding:"14px",marginBottom:"18px"}}>
+            <div style={{fontSize:"15px",color:"#e2e8f0",lineHeight:"1.7",marginBottom:"8px"}}>
+              ENZO ist ein KI-Trading-Bot der an der New Yorker Börse handelt. Jeden Tag treten 7 Strategien — A bis G — in einem internen Turnier gegeneinander an. Jeden Tag gibt es zwei Champions: einen für den PRE-Market (04:00–09:30) und einen für den OPEN-Market (09:30–16:00). Der beste handelt mit dem Papierkapital — bis ENZO bereit ist für echtes Geld.
+            </div>
+            <div style={{fontSize:"15px",color:"#64748b",lineHeight:"1.7"}}>
+              Begleite ENZOs Reise vom ersten Tag an — und schließe täglich Wetten ab, welche Strategie das Rennen macht.
+            </div>
+          </div>
+
+          {/* 4 Stufen */}
+          <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:"10px"}}>Die 4 Stufen</div>
+
+          {/* Stufe 1 - Aktiv */}
+          <div style={{background:"rgba(16,185,129,0.06)",border:"1px solid #10b981",borderRadius:"10px",padding:"14px",marginBottom:"8px"}}>
+            <div style={{display:"flex",alignItems:"center",gap:"10px",marginBottom:"8px"}}>
+              <div style={{width:"32px",height:"32px",borderRadius:"50%",background:"#10b981",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,color:"#000",fontSize:"15px",flexShrink:0}}>1</div>
+              <div>
+                <div style={{fontWeight:800,color:"#10b981",fontSize:"15px"}}>📄 Turniermodus — Papiergeld</div>
+                <div style={{fontSize:"14px",color:"#64748b"}}>Alpaca Paper Trading · Shadow-Turnier A–G</div>
+              </div>
+              <div style={{marginLeft:"auto",padding:"3px 8px",borderRadius:"4px",background:"rgba(16,185,129,0.15)",color:"#10b981",fontSize:"13px",fontWeight:700,flexShrink:0}}>✅ AKTIV</div>
+            </div>
+            <div style={{fontSize:"14px",color:"#94a3b8",lineHeight:"1.7",paddingLeft:"42px"}}>
+              ENZO handelt mit virtuellem Geld. Die 7 Strategien treten täglich im Shadow-Turnier an. Der tägliche Sieger (PRE + OPEN) wird Champion. Jede Nacht lernt die KI und optimiert ihre Parameter.
+            </div>
+          </div>
+
+          {/* Stufe 2 */}
+          <div style={{background:"rgba(0,212,255,0.04)",border:"1px solid rgba(0,212,255,0.25)",borderRadius:"10px",padding:"14px",marginBottom:"8px"}}>
+            <div style={{display:"flex",alignItems:"center",gap:"10px",marginBottom:"8px"}}>
+              <div style={{width:"32px",height:"32px",borderRadius:"50%",background:"rgba(0,212,255,0.15)",border:"1px solid #00d4ff",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,color:"#00d4ff",fontSize:"15px",flexShrink:0}}>2</div>
+              <div>
+                <div style={{fontWeight:800,color:"#00d4ff",fontSize:"15px"}}>🌤️ Wettermodus — Papiergeld</div>
+                <div style={{fontSize:"14px",color:"#64748b"}}>Parameter optimiert · Wetter-KI ≥20 Tage aktiv</div>
+              </div>
+              <div style={{marginLeft:"auto",padding:"3px 8px",borderRadius:"4px",background:"rgba(0,212,255,0.1)",color:"#00d4ff",fontSize:"13px",fontWeight:700,flexShrink:0}}>⏳ NÄCHSTES</div>
+            </div>
+            <div style={{fontSize:"14px",color:"#64748b",lineHeight:"1.7",paddingLeft:"42px"}}>
+              Sobald die Strategieparameter sich stabilisiert haben und die Wetter-KI genug Daten gesammelt hat, schaltet ENZO um. Die KI erkennt den Markttyp des Tages und wählt automatisch die passende Strategie — noch mit Papiergeld.
+            </div>
+          </div>
+
+          {/* Stufe 3 */}
+          <div style={{background:"rgba(245,158,11,0.04)",border:"1px solid rgba(245,158,11,0.3)",borderRadius:"10px",padding:"14px",marginBottom:"8px"}}>
+            <div style={{display:"flex",alignItems:"center",gap:"10px",marginBottom:"8px"}}>
+              <div style={{width:"32px",height:"32px",borderRadius:"50%",background:"rgba(245,158,11,0.2)",border:"1px solid #f59e0b",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,color:"#f59e0b",fontSize:"15px",flexShrink:0}}>3</div>
+              <div>
+                <div style={{fontWeight:800,color:"#f59e0b",fontSize:"15px"}}>💵 Echtgeld — Klein</div>
+                <div style={{fontSize:"14px",color:"#64748b"}}>$100–$300 pro Einheit · Max. 4 Einheiten</div>
+              </div>
+              <div style={{marginLeft:"auto",padding:"3px 8px",borderRadius:"4px",background:"rgba(245,158,11,0.1)",color:"#f59e0b",fontSize:"13px",fontWeight:700,flexShrink:0}}>🔮 ZUKUNFT</div>
+            </div>
+            <div style={{fontSize:"14px",color:"#64748b",lineHeight:"1.7",paddingLeft:"42px"}}>
+              Nach bewährtem Wettermodus: Profit-Faktor &gt; 1.5 · 4 grüne Wochen am Stück. Erst dann riskiert ENZO echtes Geld.
+            </div>
+          </div>
+
+          {/* Stufe 4 */}
+          <div style={{background:"rgba(124,58,237,0.04)",border:"1px solid rgba(124,58,237,0.2)",borderRadius:"10px",padding:"14px",marginBottom:"18px"}}>
+            <div style={{display:"flex",alignItems:"center",gap:"10px",marginBottom:"8px"}}>
+              <div style={{width:"32px",height:"32px",borderRadius:"50%",background:"rgba(124,58,237,0.15)",border:"1px solid rgba(124,58,237,0.4)",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,color:"#a78bfa",fontSize:"15px",flexShrink:0}}>4</div>
+              <div>
+                <div style={{fontWeight:800,color:"#a78bfa",fontSize:"15px"}}>🚀 Echtgeld — Gross</div>
+                <div style={{fontSize:"14px",color:"#64748b"}}>$300–$2.000 pro Einheit · Skalieren</div>
+              </div>
+              <div style={{marginLeft:"auto",padding:"3px 8px",borderRadius:"4px",background:"rgba(124,58,237,0.1)",color:"#a78bfa",fontSize:"13px",fontWeight:700,flexShrink:0}}>🔮 ZUKUNFT</div>
+            </div>
+            <div style={{fontSize:"14px",color:"#475569",lineHeight:"1.7",paddingLeft:"42px"}}>
+              Sobald die Profitabilität konsistent bewiesen ist, wird das Kapital skaliert. Maximaler Drawdown: 10%.
+            </div>
+          </div>
+
+          {/* Wettersystem */}
+          <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:"10px"}}>🌤️ Das Wetter-System — ENZOs Gehirn</div>
+          <div style={{background:"rgba(0,212,255,0.03)",border:"1px solid rgba(0,212,255,0.15)",borderRadius:"10px",padding:"14px",marginBottom:"18px"}}>
+            <div style={{fontSize:"15px",color:"#e2e8f0",lineHeight:"1.7",marginBottom:"8px"}}>
+              Wie ein Meteorologe das Wetter vorhersagt, lernt ENZO welche Art von Börsentag kommt — Explosionstag? Trendtag? Langsamer Aufbautag?
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"6px",marginTop:"10px"}}>
+              {[
+                {emoji:"🚀",name:"GAP & GO",desc:"Explosion beim Öffnen"},
+                {emoji:"🎯",name:"DIP-BUY",desc:"Korrektur → Rebound"},
+                {emoji:"🎯",name:"DIP-BUY+",desc:"Selektivere Version"},
+                {emoji:"🔀",name:"HYBRID",desc:"Kombiniert alle Typen"},
+                {emoji:"🐂",name:"BULL FLAG",desc:"Anstieg → Pause → Weiter"},
+                {emoji:"⚡",name:"SQUEEZE",desc:"Aufgestaute Energie"},
+                {emoji:"💨",name:"MOMENTUM",desc:"Welle im Gange"},
+              ].map(w=><div key={w.name} style={{background:"#0a0a14",borderRadius:"7px",padding:"8px",border:"1px solid #1a1a2e",textAlign:"center"}}>
+                <div style={{fontSize:"1.2rem",marginBottom:"3px"}}>{w.emoji}</div>
+                <div style={{fontSize:"13px",fontWeight:700,color:"#e2e8f0"}}>{w.name}</div>
+                <div style={{fontSize:"13px",color:"#475569",marginTop:"2px"}}>{w.desc}</div>
+              </div>)}
+            </div>
+            <div style={{fontSize:"14px",color:"#64748b",marginTop:"10px",lineHeight:"1.6"}}>
+              Mit ≥20 Tagen Daten sagt die KI alle 30 Minuten den Markttyp voraus und wechselt automatisch die Strategie des Champions. <span style={{color:"#a78bfa"}}>Noch in der Datensammelphase.</span>
+            </div>
+            <div style={{marginTop:"12px",padding:"10px 12px",background:"rgba(124,58,237,0.05)",border:"1px solid rgba(124,58,237,0.2)",borderRadius:"8px",fontSize:"14px",color:"#94a3b8",lineHeight:"1.7"}}>
+              <span style={{color:"#a78bfa",fontWeight:700}}>Wie es funktioniert: </span>
+              Der Bot beobachtet täglich alle Kandidaten und protokolliert welche Strategie theoretisch gewonnen hätte. Nach genug Tagen erkennt die KI Muster — z.B. dass an Tagen mit hohem Gap und niedrigem Spread GAP & GO fast immer gewinnt. Ab dann wählt ENZO morgens automatisch die Strategie die am wahrscheinlichsten passt.
+            </div>
+          </div>
+
+          {/* 5 Phasen */}
+          <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:"10px"}}>📊 Die 5 Trade-Phasen</div>
+          <div style={{background:"#0a0a14",border:"1px solid #1a1a2e",borderRadius:"10px",padding:"14px",marginBottom:"18px"}}>
+            <div style={{fontSize:"14px",color:"#94a3b8",lineHeight:"1.7",marginBottom:"12px"}}>
+              Bevor ENZO kauft, erkennt die KI in welcher Phase sich eine Aktie befindet. Nur in Phase 1–3 wird eingestiegen — die Energie ist da, aber der Ausbruch noch nicht vorbei.
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:"6px"}}>
+              {[
+                {ph:"Phase 1",name:"RUHE",col:"#64748b",desc:"Erste leise Anzeichen. Volumen zieht an, Kurs noch ruhig. ENZO wird aufmerksam."},
+                {ph:"Phase 2",name:"AUFBAU",col:"#00d4ff",desc:"Spannung steigt. Momentum nimmt zu. Die Energie baut sich auf — idealer Einstiegspunkt."},
+                {ph:"Phase 3",name:"UNMITTELBAR",col:"#10b981",desc:"Kurz vor dem Ausbruch. Hochkonzentriert. ENZO springt auf."},
+                {ph:"Phase 4",name:"NACH PEAK",col:"#f59e0b",desc:"Ausbruch bereits passiert. Zu spät für Einstieg — ENZO wartet auf den nächsten."},
+                {ph:"Phase 0 / -1",name:"NEUTRAL",col:"#1a1a2e",desc:"Kein Signal. Aktie ist uninteressant. ENZO beobachtet weiter.",bg:"rgba(255,255,255,0.02)"},
+              ].map(p=><div key={p.ph} style={{display:"flex",gap:"10px",alignItems:"flex-start",padding:"8px 10px",background:p.bg||"transparent",borderRadius:"6px",borderLeft:`3px solid ${p.col}`}}>
+                <div style={{minWidth:"80px"}}>
+                  <div style={{fontSize:"12px",color:"#475569",fontWeight:700}}>{p.ph}</div>
+                  <div style={{fontSize:"14px",fontWeight:800,color:p.col}}>{p.name}</div>
+                </div>
+                <div style={{fontSize:"13px",color:"#64748b",lineHeight:"1.6",paddingTop:"2px"}}>{p.desc}</div>
+              </div>)}
+            </div>
+          </div>
+
+          {/* ENZOs Gehirn */}
+          <div style={{fontSize:"14px",color:"#64748b",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:"10px"}}>🧠 ENZOs Gehirn</div>
+
+          {/* 18 Checks + KI */}
+          <div style={{background:"#0a0a14",border:"1px solid #1a1a2e",borderRadius:"10px",padding:"14px",marginBottom:"8px"}}>
+            <div style={{fontWeight:800,color:"#e2e8f0",fontSize:"15px",marginBottom:"6px"}}>18 Markt-Checks + KI-Score</div>
+            <div style={{fontSize:"14px",color:"#94a3b8",lineHeight:"1.7",marginBottom:"10px"}}>
+              Jede Sekunde scannt ENZO den Markt mit einem System aus Markt-Checks — Volumen, Kursanstieg, Spread, Momentum, Squeeze u.v.m. Je nach Strategie und Marktphase gelten unterschiedliche Schwellen. Zusätzlich berechnen KI-Modelle einen Entry-Score: Nur wenn dieser hoch genug ist, wird ein Trade ausgeführt.
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:"6px"}}>
+              {["C1 Kursanstieg","C2 Volumen-Ratio","C3 Vol-Schwelle","C4 Momentum","C5 Quantum-Score","C6 Explosion-Score","C7 Spread","C8 VWAP","C11 Buy-Pressure","C13 Quantum-Score","C14 Bar-Volumen","C15 Bar-Range","C16 Trend-Ratio","C17 Bar-Qualität","C18 Return-Vol","⚡ BLITZ-Gate","📈 TREND-Gate","🐢 GRIND-Gate"].map(ch=><div key={ch} style={{background:"rgba(0,212,255,0.04)",border:"1px solid rgba(0,212,255,0.12)",borderRadius:"5px",padding:"4px 7px",fontSize:"12px",color:"#64748b"}}>{ch}</div>)}
+            </div>
+          </div>
+
+          {/* BLITZ / TREND / GRIND */}
+          <div style={{background:"#0a0a14",border:"1px solid #1a1a2e",borderRadius:"10px",padding:"14px",marginBottom:"8px"}}>
+            <div style={{fontWeight:800,color:"#e2e8f0",fontSize:"15px",marginBottom:"10px"}}>⚡ Drei Trade-Typen</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"8px"}}>
+              <div style={{background:"rgba(245,158,11,0.06)",border:"1px solid rgba(245,158,11,0.3)",borderRadius:"8px",padding:"10px"}}>
+                <div style={{fontWeight:800,color:"#f59e0b",fontSize:"14px",marginBottom:"4px"}}>⚡ BLITZ</div>
+                <div style={{fontSize:"13px",color:"#64748b",lineHeight:"1.6"}}>Explosive Kursbewegung. Schnell rein, schnell raus. Hohes Momentum, großer Gap.</div>
+              </div>
+              <div style={{background:"rgba(16,185,129,0.06)",border:"1px solid rgba(16,185,129,0.3)",borderRadius:"8px",padding:"10px"}}>
+                <div style={{fontWeight:800,color:"#10b981",fontSize:"14px",marginBottom:"4px"}}>📈 TREND</div>
+                <div style={{fontSize:"13px",color:"#64748b",lineHeight:"1.6"}}>Ruhiger, gleichmäßiger Aufwärtstrend. Mittleres Momentum, solide Basis.</div>
+              </div>
+              <div style={{background:"rgba(0,212,255,0.06)",border:"1px solid rgba(0,212,255,0.3)",borderRadius:"8px",padding:"10px"}}>
+                <div style={{fontWeight:800,color:"#00d4ff",fontSize:"14px",marginBottom:"4px"}}>🐢 GRIND</div>
+                <div style={{fontSize:"13px",color:"#64748b",lineHeight:"1.6"}}>Langsame Akkumulation. Minimales Momentum — die Energie baut sich auf.</div>
+              </div>
+            </div>
+          </div>
+
+          {/* LightGBM */}
+          <div style={{background:"#0a0a14",border:"1px solid #1a1a2e",borderRadius:"10px",padding:"14px"}}>
+            <div style={{fontWeight:800,color:"#e2e8f0",fontSize:"15px",marginBottom:"6px"}}>🤖 LightGBM — Die KI-Modelle</div>
+            <div style={{fontSize:"14px",color:"#94a3b8",lineHeight:"1.7",marginBottom:"10px"}}>
+              ENZO verwendet LightGBM — hochoptimierte Gradient-Boosting-Modelle. Jede Nacht wird auf den Daten des Tages trainiert. Es gibt 6 spezialisierte Modelle:
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px"}}>
+              {[
+                {name:"Phase-Modell",desc:"Erkennt in welcher Phase sich eine Aktie befindet (Ruhe/Aufbau/Peak)"},
+                {name:"Entry-Modell",desc:"Entscheidet ob ein Einstieg lohnt — Haupttor für jeden Trade"},
+                {name:"Win/Loss-Modell",desc:"Schätzt die Gewinnwahrscheinlichkeit vor dem Kauf"},
+                {name:"Exit-Modell",desc:"Erkennt wann ein Trade verkauft werden soll"},
+                {name:"Pattern-KI ×3",desc:"Je ein Modell für BLITZ, TREND und GRIND — erkennt den Typ"},
+                {name:"Regime-KI",desc:"Lernt den Markttyp des Tages für den Wettermodus"},
+              ].map(m=><div key={m.name} style={{background:"rgba(124,58,237,0.04)",border:"1px solid rgba(124,58,237,0.2)",borderRadius:"7px",padding:"9px"}}>
+                <div style={{fontWeight:700,color:"#a78bfa",fontSize:"13px",marginBottom:"3px"}}>{m.name}</div>
+                <div style={{fontSize:"13px",color:"#475569",lineHeight:"1.5"}}>{m.desc}</div>
+              </div>)}
+            </div>
+          </div>
+        </div>}
+
+
+        {tab==="historia"&&<div style={c.card}>
+          <div style={c.ttl}>📈 ENZO Verlauf</div>
+          <div style={c.sub}>Tägliche Performance · ENZO PnL · Sieger pro Session</div>
+          {historia.length===0
+            ?<div style={{textAlign:"center",padding:"30px",color:"#64748b"}}>Noch keine Daten. Ergebnisse erscheinen täglich nach Marktschluss.</div>
+            :<>
+              {/* Top Stats */}
+              {(()=>{
+                const withPnl = historia.filter(h=>h.pnl!==null);
+                const totalPnl = withPnl.reduce((s,h)=>s+h.pnl,0);
+                const bestDay  = withPnl.length ? Math.max(...withPnl.map(h=>h.pnl)) : null;
+                const worstDay = withPnl.length ? Math.min(...withPnl.map(h=>h.pnl)) : null;
+                const avgWr    = withPnl.length ? withPnl.reduce((s,h)=>s+(h.wr||0),0)/withPnl.length : null;
+                return <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(120px,1fr))",gap:"8px",marginBottom:"16px"}}>
+                  {[
+                    {label:"ENZO PnL Total", val: withPnl.length?`${totalPnl>=0?"+":""}$${totalPnl.toFixed(0)}`:"-", col:totalPnl>=0?"#10b981":"#ef4444"},
+                    {label:"Gespielte Tage",   val: historia.length, col:"#00d4ff"},
+                    {label:"Bester Tag",      val: bestDay!==null?`+$${bestDay.toFixed(0)}`:"-", col:"#10b981"},
+                    {label:"Schlechtester Tag",       val: worstDay!==null?`$${worstDay.toFixed(0)}`:"-", col:"#ef4444"},
+                    {label:"Ø Win-Rate",     val: avgWr!==null?`${Math.round(avgWr*100)}%`:"-", col:"#a78bfa"},
+                  ].map(x=><div key={x.label} style={{background:"#0a0a14",borderRadius:"8px",padding:"10px",border:"1px solid #1a1a2e",textAlign:"center"}}>
+                    <div style={{fontSize:"14px",color:"#64748b",marginBottom:"4px",textTransform:"uppercase"}}>{x.label}</div>
+                    <div style={{fontWeight:800,color:x.col,fontSize:"15px"}}>{x.val}</div>
+                  </div>)}
+                </div>
+              })()}
+
+              {/* Strategie-Scoreboard */}
+              <div style={{marginBottom:"16px"}}>
+                <div style={c.lbl}>Victorias por estrategia (PRE + OPEN)</div>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:"4px"}}>
+                  {S.map(s=>{
+                    const pw = historia.filter(h=>h.pre===s.id).length;
+                    const ow = historia.filter(h=>h.open===s.id).length;
+                    const total = pw+ow;
+                    return <div key={s.id} style={{textAlign:"center",padding:"8px 4px",background:"#0a0a14",borderRadius:"8px",border:`1px solid ${total>0?s.color+"40":"#1a1a2e"}`}}>
+                      <div style={{fontSize:"1.1rem",marginBottom:"2px"}}>{s.emoji}</div>
+                      <div style={{fontWeight:800,color:s.color,fontSize:"15px"}}>{s.id}</div>
+                      <div style={{fontSize:"14px",color:"#64748b",marginTop:"3px"}}>PRE {pw}</div>
+                      <div style={{fontSize:"14px",color:"#64748b"}}>OPEN {ow}</div>
+                      <div style={{fontSize:"15px",fontWeight:800,color:total>0?s.color:"#1a1a2e",marginTop:"3px"}}>{total}×</div>
+                    </div>;
+                  })}
+                </div>
+              </div>
+
+              {/* Kumul. PnL Balken */}
+              {historia.filter(h=>h.pnl!==null).length>0&&(()=>{
+                const sorted = [...historia].filter(h=>h.pnl!==null).sort((a,b)=>a.date.localeCompare(b.date));
+                let cum=0; const data=sorted.map(h=>{cum+=h.pnl; return{...h,cum};});
+                const max=Math.max(...data.map(d=>Math.abs(d.cum)),1);
+                return <div style={{marginBottom:"16px"}}>
+                  <div style={c.lbl}>PnL kumulado ENZO ($)</div>
+                  <div style={{background:"#0a0a14",borderRadius:"8px",padding:"12px",border:"1px solid #1a1a2e"}}>
+                    <div style={{display:"flex",alignItems:"flex-end",gap:"3px",height:"70px"}}>
+                      {data.map((d,i)=>{
+                        const h=Math.abs(d.cum)/max*60;
+                        const col=d.cum>=0?"#10b981":"#ef4444";
+                        return <div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end"}}>
+                          <div style={{width:"100%",height:`${h}px`,background:col,borderRadius:"2px 2px 0 0",minHeight:"2px"}}/>
+                        </div>;
+                      })}
+                    </div>
+                    <div style={{display:"flex",justifyContent:"space-between",marginTop:"4px"}}>
+                      <span style={{fontSize:"14px",color:"#475569"}}>{data[0]?.date.slice(5)}</span>
+                      <span style={{fontSize:"14px",color:data[data.length-1]?.cum>=0?"#10b981":"#ef4444",fontWeight:700}}>{data[data.length-1]?.cum>=0?"+":""}${data[data.length-1]?.cum.toFixed(0)}</span>
+                      <span style={{fontSize:"14px",color:"#475569"}}>{data[data.length-1]?.date.slice(5)}</span>
+                    </div>
+                  </div>
+                </div>;
+              })()}
+
+              {/* Tages-Tabelle */}
+              <div style={c.lbl}>Details pro Tag</div>
+              {historia.map((h,i)=>{
+                const pS=S.find(s=>s.id===h.pre), oS=S.find(s=>s.id===h.open);
+                return <div key={i} style={c.row(h.pnl!==null&&h.pnl>0)}>
+                  <div style={{fontFamily:"'Syne',sans-serif",fontSize:"15px",color:"#64748b",flexShrink:0}}>{h.date}</div>
+                  <div style={{display:"flex",gap:"4px",flexWrap:"wrap",alignItems:"center"}}>
+                    <span style={c.tag(pS?.color)}>PRE {h.pre} {pS?.emoji}</span>
+                    <span style={c.tag(oS?.color)}>OPEN {h.open} {oS?.emoji}</span>
+                    {h.pnl!==null&&<span style={{fontWeight:800,color:h.pnl>=0?"#10b981":"#ef4444",fontSize:"15px"}}>{h.pnl>=0?"+":""}${h.pnl.toFixed(0)}</span>}
+                    {h.wr!==null&&<span style={c.tag("#475569")}>{Math.round(h.wr*100)}% WR</span>}
+                    {h.trades!==null&&<span style={c.tag("#1e293b")}>{h.trades} trades</span>}
+                  </div>
+                </div>;
+              })}
+            </>}
+        </div>}
+
+
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
